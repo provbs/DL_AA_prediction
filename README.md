@@ -14,14 +14,14 @@
 ```text
 DL_AA_prediction/
 ├── rat_detection/                               # Stage 1: Rat ROI detection module
-│   ├── dataset.py                               # Dataset loader for rat detection
-│   ├── train.py                                 # Training script for rat detector
-│   ├── inference.py                             # Inference script for ROI cropping
-│   └── main.py                                  # Entry point for rat detection pipeline
+│   ├── dataset.py                               
+│   ├── train.py                                 
+│   ├── inference.py                             
+│   └── main.py                                  
 ├── keypointRCNN/                                # Stage 2: Anatomical keypoint & gait-phase estimation
-│   ├── dataloader.py                            # Data loader for keypoints and gait phases
-│   ├── train.py                                 # Training script for Keypoint R-CNN
-│   └── inference.py                             # Inference & ankle angle calculation script
+│   ├── dataloader.py                            
+│   ├── train.py                                 
+│   └── inference.py                             
 ├── frame_dataset_samples_with_annotations/      # Representative sample frames & annotations
 │   ├── 1_0000.png, 1.json                       # Sample frame and annotation #1
 │   ├── 185_0000.png, 185.json                   # Sample frame and annotation #2
@@ -29,7 +29,7 @@ DL_AA_prediction/
 │   ├── 3015_0000.png, 3015.json                 # Sample frame and annotation #4
 │   └── 3030_0000.png, 3030.json                 # Sample frame and annotation #5
 ├── figure4.png                                  # Overview of the proposed framework
-├── MI2RL_logo.png                               # Institution/Lab logo
+├── MI2RL_logo.png                               
 └── README.md
 ```
 
@@ -67,7 +67,8 @@ DL_AA_prediction/
 
 ### Author Affiliations
 
-- **Youngjae Kim**† — Department of Biomedical Engineering (AMIST) & Department of Convergence Medicine, Asan Medical Center, University of Ulsan College of Medicine, Seoul, Republic of Korea  <provbs36@gmail.com>
+- **Youngjae Kim**† — Department of Biomedical Engineering (AMIST) & Department of Convergence Medicine, Asan Medical Center, University of Ulsan College of Medicine, Seoul, Republic of Korea
+  <provbs36@gmail.com>
 - **Won Sun Lee**†, MD — Department of Orthopedic Surgery, Asan Medical Center, University of Ulsan College of Medicine, Seoul, Republic of Korea
 - **Min-Young Jo** — Department of Orthopedic Surgery, Asan Medical Center, University of Ulsan College of Medicine, Seoul, Republic of Korea  
 - **Chae-Min Ryu**, PhD — Center for Cell Therapy, Asan Medical Center, Seoul, Republic of Korea  
