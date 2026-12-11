@@ -3,7 +3,7 @@
 
 <p align="center"><img src='./MI2RL_logo.png' width="440" height="150"></p>
 
-- **Institution**: [MI2RL](https://www.mi2rl.co/), Asan Medical Center, South Korea  
+- **Institution**: Asan Medical Center, South Korea  
 - **Project**: Deep learning-based ankle angle and gait-phase estimation in a rat sciatic nerve injury model  
 
 <p align="center"><img src='./figure4.png'></p>
