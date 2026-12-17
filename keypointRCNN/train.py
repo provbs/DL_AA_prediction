@@ -18,7 +18,7 @@ class ResNetClassifier(nn.Module):
     def __init__(self, num_classes=4):
         super(ResNetClassifier, self).__init__()
         # Pre-trained resnet18 모델 로드
-        self.model = models.resnet50(pretrained=True)
+        self.model = models.resnet18(pretrained=True)
         
         # 입력 이미지 크기 조정을 위해 첫 번째 레이어를 업데이트
         self.model.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=2, padding=3, bias=False)
@@ -277,7 +277,7 @@ def main():
     bbox_dir ="/workspace/ds_Toe_off_angle/data/trainset/imagesTr_bbox"
     transform = T.Compose([T.ToTensor()])
 
-    train_loader, valid_loader = get_dataloader(image_dir, label_dir, bbox_dir, transform, batch_size=4, shuffle=True, valid_split=0.1)
+    train_loader, valid_loader = get_dataloader(image_dir, label_dir, bbox_dir, transform, batch_size=32, shuffle=True, valid_split=0.1)
 
     num_keypoints = 3
     model = get_model(num_keypoints)
