@@ -1,16 +1,7 @@
 """
-Stage 2-3 inference: keypoint detection (Keypoint R-CNN), ankle angle
+keypoint detection (Keypoint R-CNN), ankle angle
 calculation, and gait cycle classification (ResNet-18).
 
-Input  : ROI images (1024 x 1024) cropped around the rat using the
-         bounding box from the rat_detection stage.
-Output : one JSON file per image with the predicted keypoints, ankle angle,
-         and gait cycle; optionally an image with the keypoints drawn on it.
-
-Example
-    python inference.py --input_dir roi_images --output_dir results \
-        --keypoint_weights keypoint_rcnn.pth \
-        --classifier_weights classifier_resnet18.pth
 """
 import os
 import json
