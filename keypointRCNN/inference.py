@@ -1,145 +1,225 @@
-import torch
-import torchvision
-from torch.utils.data import DataLoader
-import torchvision.transforms as T
-import numpy as np
-import cv2
+"""
+Stage 2-3 inference: keypoint detection (Keypoint R-CNN), ankle angle
+calculation, and gait cycle classification (ResNet-18).
+
+Input  : ROI images (1024 x 1024) cropped around the rat using the
+         bounding box from the rat_detection stage.
+Output : one JSON file per image with the predicted keypoints, ankle angle,
+         and gait cycle; optionally an image with the keypoints drawn on it.
+
+Example
+    python inference.py --input_dir roi_images --output_dir results \
+        --keypoint_weights keypoint_rcnn.pth \
+        --classifier_weights classifier_resnet18.pth
+"""
 import os
-import matplotlib.pyplot as plt
 import json
+import argparse
+
+import cv2
+import numpy as np
+import torch
+import torch.nn as nn
+import torchvision
+import torchvision.models as models
+import torchvision.transforms as T
 from PIL import Image
 
-class InferenceDataset(torch.utils.data.Dataset):
-    def __init__(self, image_dir, transform=None):
-        self.image_dir = image_dir
-        self.image_files = sorted([f for f in os.listdir(image_dir) if f.endswith('.png')])
-        self.transform = transform
+# Label order used in dataloader.py
+CLASS_NAMES = {
+    0: "initialcontact",
+    1: "toeoff",
+    2: "midswing",
+    3: "midstance",
+}
 
-    def __len__(self):
-        return len(self.image_files)
 
-    def __getitem__(self, idx):
-        image_file = self.image_files[idx]
-        image_path = os.path.join(self.image_dir, image_file)
-        image = Image.open(image_path).convert("RGB")
-        
-        if self.transform:
-            image = self.transform(image)
-        
-        return image, image_file
-
-def get_model(num_keypoints):
+def get_keypoint_model(num_keypoints=3):
+    # Keypoint R-CNN for keypoint detection.
+    # "resnet50_fpn" is the feature-extraction backbone of Keypoint R-CNN (torchvision's model name);
+    # it is NOT the gait cycle classifier, which is ResNet-18 (see ResNetClassifier below).
+    # Build the model the same way as in train.py (pretrained=True); the trained weights are loaded afterwards.
     model = torchvision.models.detection.keypointrcnn_resnet50_fpn(pretrained=True)
     in_features = model.roi_heads.keypoint_predictor.kps_score_lowres.in_channels
-    model.roi_heads.keypoint_predictor = torchvision.models.detection.keypoint_rcnn.KeypointRCNNPredictor(in_features, num_keypoints)
+    model.roi_heads.keypoint_predictor = torchvision.models.detection.keypoint_rcnn.KeypointRCNNPredictor(
+        in_features, num_keypoints)
     return model
 
-# Bounding box와 keypoint를 그리는 함수
-def draw_points_and_boxes_on_image(image, points, bboxes, output_path):
-    image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)  # Convert RGB to BGR for OpenCV
 
-    # Draw keypoints
-    points = points[:, :2]
-    for (x, y) in points:
-        center_coordinates = (int(x), int(y))
-        radius = 5
-        color = (0, 255, 0)  # Green color in BGR
-        thickness = -1  # Solid circle
-        image = cv2.circle(image, center_coordinates, radius, color, thickness)
-    
-    # Draw bounding boxes
-    for bbox in bboxes:
-        x_min, y_min, x_max, y_max = map(int, bbox)
-        image = cv2.rectangle(image, (x_min, y_min), (x_max, y_max), (0, 0, 255), 2)  # red color in BGR
+class ResNetClassifier(nn.Module):
+    # ResNet-18 gait cycle classifier (initial contact, toe-off, mid-swing, mid-stance).
+    def __init__(self, num_classes=4):
+        super(ResNetClassifier, self).__init__()
+        self.model = models.resnet18(weights=None)
+        self.model.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=2, padding=3, bias=False)
+        self.model.fc = nn.Linear(self.model.fc.in_features, num_classes)
 
-    cv2.imwrite(output_path, image)  # Save the image with keypoints and bboxes directly, keeping the original size
+    def forward(self, x):
+        return self.model(x)
 
-def draw_no_points_just_save(image, output_path):
-    image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)  # Convert RGB to BGR for OpenCV
-    cv2.imwrite(output_path, image)  # Save the image with keypoints directly, keeping the original size
 
-def load_bbox(json_path):
-    if not os.path.exists(json_path):
+def calculate_ankle_angle(keypoints):
+    """Angle (degrees) at the calcaneus between the 5th metatarsal head and the tibia.
+
+    keypoints order: [point_foot, point_ankle, point_thigh]
+    """
+    A, M, B = keypoints[0], keypoints[1], keypoints[2]
+    V1 = np.array([A[0] - M[0], A[1] - M[1]])
+    V2 = np.array([B[0] - M[0], B[1] - M[1]])
+
+    norm_V1 = np.linalg.norm(V1)
+    norm_V2 = np.linalg.norm(V2)
+    if norm_V1 == 0 or norm_V2 == 0:
         return None
-    
-    with open(json_path, 'r') as f:
-        bbox_data = json.load(f)
-    
-    if not isinstance(bbox_data, list) or len(bbox_data) == 0:
-        return None
-    
-    # bbox가 score와 함께 저장되어 있는 것을 가정하고 score 0.9 이상인 것만 필터링
-    filtered_bboxes = [item['box'] for item in bbox_data if item['score'] >= 0.989]
 
-    if len(filtered_bboxes) == 0 : return None
-    
-    return filtered_bboxes
+    angle_rad = np.arccos(np.dot(V1, V2) / (norm_V1 * norm_V2))
+    return round(float(np.degrees(angle_rad)), 2)
 
-def inference(model, dataloader, device, output_dir, bbox_dir):
-    model.eval()
-    
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
 
-    print('len of dataloader is', len(dataloader))
-    
-    with torch.no_grad():
-        for i, (images, image_files) in enumerate(dataloader):
-            images = list(image.to(device) for image in images)
-            predictions = model(images)
-            
-            for idx, prediction in enumerate(predictions):
+def crop_image_by_keypoints(image, keypoints, padding=50, output_size=(512, 512)):
+    """Crop the smallest box enclosing the keypoints (+ padding) and resize it.
 
-                # BBox JSON 파일 경로 설정 (bbox_dir 사용)
-                bbox_json_path = os.path.join(bbox_dir, f"{os.path.splitext(image_files[idx])[0]}_bbox.json")
-                bboxes = load_bbox(bbox_json_path)
+    image     : tensor (C, H, W), values in [0, 1]
+    keypoints : array (N, 2 or 3)
+    Regions outside the image are zero-padded.
+    """
+    x_coords = [int(pt[0]) for pt in keypoints]
+    y_coords = [int(pt[1]) for pt in keypoints]
 
-                if bboxes is None:
-                    img_np = images[idx].permute(1, 2, 0).cpu().numpy() * 255
-                    img_np = img_np.astype(np.uint8)
-                    output_image_path = os.path.join(output_dir, f"output_{image_files[idx]}")
-                    draw_no_points_just_save(img_np, output_image_path)
-                    continue
+    x_min = min(x_coords) - padding
+    x_max = max(x_coords) + padding
+    y_min = min(y_coords) - padding
+    y_max = max(y_coords) + padding
 
-                img_np = images[idx].permute(1, 2, 0).cpu().numpy() * 255
-                img_np = img_np.astype(np.uint8)
+    image_np = image.permute(1, 2, 0).cpu().numpy()
+    image_h, image_w, _ = image_np.shape
 
-                # Keypoints 처리
-                scores = prediction['scores'].cpu().numpy()
-                keypoints = prediction['keypoints'].cpu().numpy()
+    if x_min < 0 or y_min < 0 or x_max >= image_w or y_max >= image_h:
+        pad_top = abs(min(y_min, 0))
+        pad_left = abs(min(x_min, 0))
+        pad_bottom = max(y_max - image_h + 1, 0)
+        pad_right = max(x_max - image_w + 1, 0)
+        image_np = np.pad(image_np, ((pad_top, pad_bottom), (pad_left, pad_right), (0, 0)),
+                          mode='constant', constant_values=0)
 
-                # score가 가장 높은 keypoint 선택
-                best_index = np.argmax(scores)
-                output_points = keypoints[best_index]
+        x_min = max(x_min, 0)
+        y_min = max(y_min, 0)
+        x_max = min(x_max, image_np.shape[1] - 1)
+        y_max = min(y_max, image_np.shape[0] - 1)
 
-                output_image_path = os.path.join(output_dir, f"output_{image_files[idx]}")
-                draw_points_and_boxes_on_image(img_np, output_points, bboxes, output_image_path)
+    cropped_image = image_np[y_min:y_max + 1, x_min:x_max + 1]
+    return cv2.resize(cropped_image, output_size, interpolation=cv2.INTER_LINEAR)
 
-                output_json_path = os.path.join(output_dir, f"output_{image_files[idx]}.json")
-                keypoints_list = output_points.tolist()
-                with open(output_json_path, 'w') as f:
-                    json.dump({"keypoints": keypoints_list, "boxes": bboxes}, f)
+
+def draw_results(image, keypoints, angle, predicted_class):
+    """Draw keypoints, ankle angle, and gait cycle on the image (BGR, uint8)."""
+    image = cv2.cvtColor((image.permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
+    image = np.ascontiguousarray(image)
+    A, M, B = [tuple(map(int, pt[:2])) for pt in keypoints]
+
+    cv2.line(image, A, M, (255, 0, 0), 2)
+    cv2.line(image, B, M, (255, 0, 0), 2)
+    for point in (A, M, B):
+        cv2.circle(image, point, 5, (0, 255, 0), -1)
+    if angle is not None:
+        cv2.putText(image, f"{angle:.2f}", (M[0] + 10, M[1] - 10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+    cv2.putText(image, predicted_class, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
+    return image
+
+
+def save_json(output_path, image_name, keypoints, angle, probabilities):
+    """probabilities is None when the keypoint confidence is below the threshold."""
+    if probabilities is None:
+        result = {
+            "image_name": image_name,
+            "toe_off_angle": "none",
+            "predicted_class": "none",
+            "predicted_probability": "none",
+            "class_probabilities": {},
+            "keypoints": keypoints.tolist(),
+            "status": "low_confidence",
+        }
+    else:
+        idx = int(np.argmax(probabilities))
+        result = {
+            "image_name": image_name,
+            "toe_off_angle": float(angle) if angle is not None else "none",
+            "predicted_class": CLASS_NAMES[idx],
+            "predicted_probability": float(probabilities[idx]),
+            "class_probabilities": {CLASS_NAMES[i]: float(p) for i, p in enumerate(probabilities)},
+            "keypoints": keypoints.tolist(),
+            "status": "success",
+        }
+
+    with open(output_path, "w") as f:
+        json.dump(result, f, indent=4)
+
 
 def main():
-    device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
-    
-    input_dir = '../../dataset/testset/240809/Female_Naive_#1_to_png'
-    output_dir = '../../dataset/testset/240809/inference/Female_Naive_#1_to_png'
-    bbox_dir = '../../dataset/testset/240809/Female_Naive_#1_to_png_bbox'  # bbox JSON 파일이 위치한 디렉토리
-    model_path = 'pth_files/keypoint_rcnn_epoch_30.pth'
-    
-    transform = T.Compose([T.ToTensor()])
-    dataset = InferenceDataset(input_dir, transform)
-    dataloader = DataLoader(dataset, batch_size=1, shuffle=False, collate_fn=lambda x: tuple(zip(*x)))
+    parser = argparse.ArgumentParser(description="Keypoint detection, ankle angle, and gait cycle classification")
+    parser.add_argument("--input_dir", type=str, required=True, help="Directory of ROI images (.png, searched recursively)")
+    parser.add_argument("--output_dir", type=str, required=True, help="Directory to save results")
+    parser.add_argument("--keypoint_weights", type=str, required=True, help="Trained Keypoint R-CNN weights (.pth)")
+    parser.add_argument("--classifier_weights", type=str, required=True, help="Trained ResNet-18 classifier weights (.pth)")
+    parser.add_argument("--score_threshold", type=float, default=0.96, help="Minimum keypoint detection score")
+    parser.add_argument("--save_images", action="store_true", help="Also save images with the results drawn on them")
+    args = parser.parse_args()
 
-    num_keypoints = 3
-    model = get_model(num_keypoints)
-    model.to(device)
-    
-    # Load the trained model weights
-    model.load_state_dict(torch.load(model_path))
-    
-    inference(model, dataloader, device, output_dir, bbox_dir)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    keypoint_model = get_keypoint_model(num_keypoints=3)
+    keypoint_model.load_state_dict(torch.load(args.keypoint_weights, map_location=device))
+    keypoint_model.to(device).eval()
+
+    classifier_model = ResNetClassifier(num_classes=4)
+    classifier_model.load_state_dict(torch.load(args.classifier_weights, map_location=device))
+    classifier_model.to(device).eval()
+
+    transform = T.Compose([T.ToTensor()])
+
+    image_paths = sorted(
+        os.path.join(root, f)
+        for root, _, files in os.walk(args.input_dir)
+        for f in files if f.lower().endswith(".png")
+    )
+    print(f"Found {len(image_paths)} images")
+
+    for image_path in image_paths:
+        image_name = os.path.basename(image_path)
+        relative_dir = os.path.relpath(os.path.dirname(image_path), args.input_dir)
+        output_dir = os.path.join(args.output_dir, relative_dir)
+        os.makedirs(output_dir, exist_ok=True)
+        json_path = os.path.join(output_dir, f"{os.path.splitext(image_name)[0]}_result.json")
+
+        image = transform(Image.open(image_path).convert("RGB")).to(device)
+
+        with torch.no_grad():
+            output = keypoint_model([image])[0]
+            if len(output["keypoints"]) == 0:
+                print(f"No keypoints detected: {image_name}")
+                continue
+
+            keypoints = output["keypoints"][0].cpu().numpy()
+            if output["scores"].max().item() < args.score_threshold:
+                save_json(json_path, image_name, keypoints, None, None)
+                continue
+
+            angle = calculate_ankle_angle(keypoints)
+
+            cropped = crop_image_by_keypoints(image, keypoints, padding=50)
+            cropped = torch.tensor(cropped).float().permute(2, 0, 1).unsqueeze(0).to(device)
+            probabilities = torch.softmax(classifier_model(cropped), dim=1).cpu().numpy()[0]
+
+        save_json(json_path, image_name, keypoints, angle, probabilities)
+
+        if args.save_images:
+            predicted_class = CLASS_NAMES[int(np.argmax(probabilities))]
+            cv2.imwrite(os.path.join(output_dir, image_name),
+                        draw_results(image, keypoints, angle, predicted_class))
+
+    print("Done")
+
 
 if __name__ == "__main__":
     main()
