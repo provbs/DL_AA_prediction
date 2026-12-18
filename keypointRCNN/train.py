@@ -15,6 +15,7 @@ import torch.nn as nn
 import torch.optim as optim
 
 class ResNetClassifier(nn.Module):
+    # ResNet-18 gait cycle classifier (initial contact, toe-off, mid-swing, mid-stance).
     def __init__(self, num_classes=4):
         super(ResNetClassifier, self).__init__()
         # Pre-trained resnet18 모델 로드
@@ -98,6 +99,9 @@ def crop_image_by_keypoints(image, keypoints, padding=50):
 
 
 def get_model(num_keypoints):
+    # Keypoint R-CNN for keypoint detection.
+    # "resnet50_fpn" is the feature-extraction backbone of Keypoint R-CNN (torchvision's model name);
+    # it is NOT the gait cycle classifier, which is ResNet-18 (see ResNetClassifier above).
     model = torchvision.models.detection.keypointrcnn_resnet50_fpn(pretrained=True)
     in_features = model.roi_heads.keypoint_predictor.kps_score_lowres.in_channels
     model.roi_heads.keypoint_predictor = torchvision.models.detection.keypoint_rcnn.KeypointRCNNPredictor(in_features, num_keypoints)
