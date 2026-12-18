@@ -276,9 +276,9 @@ def plot_losses(train_losses, val_losses, epoch):
 def main():
     device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
 
-    image_dir = "/workspace/ds_Toe_off_angle/data/trainset/imagesTr"
-    label_dir = "/workspace/ds_Toe_off_angle/data/trainset/labelsTr"
-    bbox_dir ="/workspace/ds_Toe_off_angle/data/trainset/imagesTr_bbox"
+    image_dir = "../data/trainset/imagesTr"
+    label_dir = "../data/trainset/labelsTr"
+    bbox_dir ="../data/trainset/imagesTr_bbox"
     transform = T.Compose([T.ToTensor()])
 
     train_loader, valid_loader = get_dataloader(image_dir, label_dir, bbox_dir, transform, batch_size=32, shuffle=True, valid_split=0.1)
