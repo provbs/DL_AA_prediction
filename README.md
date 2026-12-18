@@ -52,7 +52,7 @@ DL_AA_prediction/
 
 ### Dataset & Annotations
 
-- **Sample Data (`frame_dataset_samples_with_annotations/`)**: Representative ROI frame images (`*_0000.png`, 1024 × 1024) and corresponding manual annotations (`*.json`) are provided in this repository for verification and testing purposes.
+- **Sample Data (`frame_dataset_samples_with_annotations/`)**: Representative ROI frame images (`*_0000.png`, 1024 × 1024) and corresponding manual annotations (`*.json`).
 - **Anatomical Keypoints & Gait Cycles**: Each annotated frame contains three anatomical landmarks (**lower third of the tibia**, **calcaneus**, and **5th metatarsal head**) along with one of four gait cycles (**initial contact**, **mid-stance**, **toe-off**, or **mid-swing**).
 - **Full Dataset & Raw Videos**: Due to large file sizes and repository storage constraints, the complete processed frame dataset and the underlying raw gait videos are not publicly hosted here, but can be obtained from the corresponding author upon reasonable request.
 
