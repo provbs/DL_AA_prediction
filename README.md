@@ -49,20 +49,6 @@ DL_AA_prediction/
 └── README.md
 ```
 
----
-
-### Requirements
-
-- Python 3.10
-- PyTorch 2.0.0, torchvision 0.15 (CUDA 11.8)
-- numpy < 2, opencv-python, pillow, matplotlib, tqdm
-
-```bash
-pip install torch==2.0.0 torchvision==0.15.1 --index-url https://download.pytorch.org/whl/cu118
-pip install "numpy<2" opencv-python pillow matplotlib tqdm
-```
-
----
 
 ### Dataset & Annotations
 
