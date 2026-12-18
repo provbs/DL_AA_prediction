@@ -79,7 +79,6 @@ DL_AA_prediction/
        --classifier_weights classifier_resnet18.pth
    ```
    Add `--save_images` to also save images with the predicted keypoints, ankle angle, and gait cycle drawn on them.  
-   For example, the sample frames can be used as input: `--input_dir ../frame_dataset_samples_with_annotations`
 
 ---
 
